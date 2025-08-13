@@ -1,0 +1,243 @@
+{
+  "name": "Daily AI Newsletter",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": [
+          {
+            "hour": "8",
+            "minute": "0"
+          }
+        ]
+      },
+      "name": "Cron",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [250, 150]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "https://newsapi.org/v2/top-headlines",
+        "qs": {
+          "country": "us",
+          "pageSize": "6"
+        },
+        "options": {},
+        "headerParametersJson": "=\n[{\n  \"name\": \"X-Api-Key\",\n  \"value\": \"{{$credentials.newsApi.apiKey}}\"\n}]\n",
+        "returnFullResponse": true
+      },
+      "name": "NewsAPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [550, 40]
+    },
+    {
+      "parameters": {
+        "url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+        "limit": 6
+      },
+      "name": "RSS Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [550, 200]
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex",
+        "propertyName": "items",
+        "keep": "all"
+      },
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [800, 120]
+    },
+    {
+      "parameters": {
+        "functionCode": "// combine NewsAPI and RSS items into standardized items\nconst items = [];
+const news = items = $input.item.json;\n\nreturn items;"
+      },
+      "name": "Format Items",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1050, 120]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "operation": "chatCompletion",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a friendly, concise newsletter writer. Summarize the following articles into a short newsletter introduction and 3 bullet highlights. Keep tone upbeat and accessible."
+          },
+          {
+            "role": "user",
+            "content": "{{$json[\"prompt\"]}}"
+          }
+        ],
+        "additionalOptions": {}
+      },
+      "name": "OpenAI",
+      "type": "n8n-nodes-base.openAI",
+      "typeVersion": 1,
+      "position": [1300, 120]
+    },
+    {
+      "parameters": {
+        "template": "<h1>Daily AI Newsletter</h1>\n<p>{{ $json[\"summary\"] }}</p>\n<ul>\n  {{#each $json.articles}}\n    <li><a href=\"{{this.url}}\">{{this.title}}</a> — {{this.source}}</li>\n  {{/each}}\n</ul>\n<p>— Delivered by your friendly AI</p>",
+        "options": {}
+      },
+      "name": "HTML Template",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1,
+      "position": [1550, 120]
+    },
+    {
+      "parameters": {
+        "operation": "createCampaign",
+        "listId": "={{$credentials.mailchimp.defaultListId}}",
+        "type": "regular",
+        "settings": {
+          "subject_line": "Daily AI Newsletter — {{ $todayIso() }}",
+          "title": "Daily AI Newsletter",
+          "from_name": "Your AI Newsletter",
+          "reply_to": "newsletter@example.com"
+        }
+      },
+      "name": "Mailchimp Create Campaign",
+      "type": "n8n-nodes-base.mailchimp",
+      "typeVersion": 1,
+      "position": [1800, 120]
+    },
+    {
+      "parameters": {
+        "operation": "setContent",
+        "campaignId": "={{$json[\"id\"]}}",
+        "html": "={{$json[\"html\"]}}"
+      },
+      "name": "Mailchimp Set Content",
+      "type": "n8n-nodes-base.mailchimp",
+      "typeVersion": 1,
+      "position": [2050, 120]
+    },
+    {
+      "parameters": {
+        "operation": "sendCampaign",
+        "campaignId": "={{$json[\"id\"]}}"
+      },
+      "name": "Mailchimp Send Campaign",
+      "type": "n8n-nodes-base.mailchimp",
+      "typeVersion": 1,
+      "position": [2300, 120]
+    }
+  ],
+  "connections": {
+    "Cron": {
+      "main": [
+        [
+          {
+            "node": "NewsAPI",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NewsAPI": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Format Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Items": {
+      "main": [
+        [
+          {
+            "node": "OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI": {
+      "main": [
+        [
+          {
+            "node": "HTML Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML Template": {
+      "main": [
+        [
+          {
+            "node": "Mailchimp Create Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailchimp Create Campaign": {
+      "main": [
+        [
+          {
+            "node": "Mailchimp Set Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailchimp Set Content": {
+      "main": [
+        [
+          {
+            "node": "Mailchimp Send Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false
+}
